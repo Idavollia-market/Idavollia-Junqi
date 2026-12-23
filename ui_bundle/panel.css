@@ -18,6 +18,16 @@ button:focus-visible { outline: 2px solid #efbd60; outline-offset: 2px }
 }
 #stage.four { --max: 1000px }
 #stage.enlarged { max-width: none }
+html.allocated, html.allocated body { height: 100%; overflow: hidden }
+html.allocated #stage {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+html.allocated #stage > header,
+html.allocated #stage > #sides,
+html.allocated #stage > footer { flex: 0 0 auto }
+html.allocated #scroll { flex: 1 1 auto; min-height: 0; overflow: auto }
 header,.title,#sides,.seat { display: flex; align-items: center }
 header,#sides { justify-content: space-between; gap: 6px; padding: 0 3px 8px }
 .title { gap: 12px }

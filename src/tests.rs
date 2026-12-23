@@ -213,6 +213,83 @@ fn four_player_ready_starts_battle() {
     assert_eq!(state.phase.name, "play");
 }
 
+fn collect_leaves<'a>(node: &'a LayoutNode, out: &mut Vec<&'a StageComponent>) {
+    match node {
+        LayoutNode::Row { children, .. } | LayoutNode::Column { children, .. } => {
+            assert!(!children.is_empty(), "布局容器不得为空");
+            for child in children {
+                collect_leaves(child, out);
+            }
+        }
+        LayoutNode::Item { content, .. } => out.push(content),
+    }
+}
+
+#[test]
+fn schema_1_3_layout_and_viewers() {
+    let mut state = init(2, json!({"mode": "dark"})).state;
+    let check_view = |st: &PluginState, id: &str, access: ViewerAccess, expect_drawer: bool| {
+        let view = JunqiGame
+            .project_view(ProjectViewInput {
+                state: st.clone(),
+                viewer: viewer(id, access),
+            })
+            .unwrap();
+        let layouts: Vec<_> = view
+            .ui_directives
+            .iter()
+            .filter_map(|d| match d {
+                UiDirective::Layout { root } => Some(root),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(layouts.len(), 1, "每份投影必须包含且仅包含一棵 layout");
+        let mut leaves = Vec::new();
+        collect_leaves(layouts[0], &mut leaves);
+        assert!(leaves.iter().any(|c| matches!(c, StageComponent::SandboxPanel)));
+        assert!(leaves.iter().any(|c| matches!(c, StageComponent::PhaseHero)));
+        assert!(leaves.iter().any(|c| matches!(c, StageComponent::SeatList)));
+        let has_drawer = view
+            .ui_directives
+            .iter()
+            .any(|d| matches!(d, UiDirective::SecretDrawer { .. }));
+        assert_eq!(has_drawer, expect_drawer);
+        assert!(view
+            .ui_directives
+            .iter()
+            .any(|d| matches!(d, UiDirective::RulesGuide { .. })));
+    };
+    check_view(&state, "p1", ViewerAccess::Player, true);
+    check_view(&state, "watch", ViewerAccess::Spectator, false);
+    check_view(&state, "gm", ViewerAccess::GameMaster, true);
+    for actor in ["p1", "p2"] {
+        state = apply(state, actor, "ready", json!({})).state;
+    }
+    check_view(&state, "p1", ViewerAccess::Player, true);
+    check_view(&state, "watch", ViewerAccess::Spectator, false);
+}
+
+#[test]
+fn presentation_move_and_combat() {
+    let ev = GameEvent {
+        seq: 7,
+        event_type: "piece_moved".into(),
+        actor_id: Some("p1".into()),
+        visibility: VisibilityScope::Public,
+        payload: json!({
+            "from": 10,
+            "to": 15,
+            "asset": "back-red",
+            "combat": true,
+            "summary": "同尽"
+        }),
+        created_at_ms: 0,
+    };
+    let pres = crate::presentation::project(&[ev]).expect("应生成演出");
+    assert_eq!(pres.batch_id, "7");
+    assert_eq!(pres.cues.len(), 2);
+}
+
 impl Game {
     fn decode_for_test(data: &Value) -> Self {
         serde_json::from_value(data.clone()).unwrap()

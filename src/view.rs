@@ -190,11 +190,22 @@ impl Game {
 
     pub fn project(&self, viewer: ViewerContext) -> ProjectedView {
         let phase = self.phase();
-        let mut directives = vec![
-            UiDirective::PhaseHero,
-            UiDirective::SeatList,
-            UiDirective::SandboxPanel,
-        ];
+        let sidebar = column([
+            item(StageComponent::PhaseHero),
+            item(StageComponent::SeatList),
+        ])
+        .key("sidebar")
+        .width(fr(1))
+        .min_width(240)
+        .max_width(340);
+        let stage = layout(row([
+            item(StageComponent::SandboxPanel)
+                .width(fr(2))
+                .height(fill())
+                .min_width(440),
+            sidebar,
+        ]));
+        let mut directives = vec![stage];
         if viewer.access == ViewerAccess::Player {
             if let Some(side) = self.side_of(&viewer.viewer_id) {
                 let entries = self

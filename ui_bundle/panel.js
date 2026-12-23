@@ -16,6 +16,15 @@ let busy = false
 let speed = 1
 let watching = true
 let lastMove = []
+let layoutHeightMode = 'auto'
+
+function reportHeight() {
+  if (layoutHeightMode !== 'auto' || stage.hidden) return
+  const h = Math.ceil(stage.getBoundingClientRect().height)
+  if (Number.isFinite(h) && h > 0) {
+    parent.postMessage({ type: 'resize', height: h }, '*')
+  }
+}
 
 const actions = window.AtpActions.connect({
   onState(state) {
@@ -229,7 +238,17 @@ zoom.onclick = () => {
 }
 
 window.addEventListener('message', ({source,data}) => {
-  if(source !== parent || data?.type !== 'view_sync' || !data.view?.public_state?.board) return
+  if(source !== parent || !data) return
+  if(data.type === 'layout_mode') {
+    const nextMode = data.height === 'allocated' ? 'allocated' : 'auto'
+    if (layoutHeightMode !== nextMode) {
+      layoutHeightMode = nextMode
+      document.documentElement.classList.toggle('allocated', nextMode === 'allocated')
+      if (nextMode === 'auto') requestAnimationFrame(reportHeight)
+    }
+    return
+  }
+  if(data.type !== 'view_sync' || !data.view?.public_state?.board) return
   const next = data.view
   const same = view && view.room_id===next.room_id && view.viewer_id===next.viewer_id &&
     me===next.private_state?.side && pub.mode===next.public_state.mode
@@ -245,10 +264,11 @@ window.addEventListener('message', ({source,data}) => {
   speed = data.speed > 0 ? data.speed : 1
   watching = data.read_only === true || me == null
   render(watching)
+  reportHeight()
   scheduler.setSpeed(speed)
   scheduler.schedule(data.presentation)
 })
 new ResizeObserver(() => {
-  if(!stage.hidden) parent.postMessage({type:'resize',height:stage.offsetHeight},'*')
+  reportHeight()
 }).observe(stage)
 parent.postMessage({type:'ready'},'*')
