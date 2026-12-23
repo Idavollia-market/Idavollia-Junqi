@@ -1,0 +1,7 @@
+{# atp:direct #}
+{% if public_state is mapping and public_state.stage is defined and public_state.stage == "deploy" %}
+先确认军旗、地雷和炸弹位置合法，必要时对调后再宣布布阵完毕。
+{% elif public_state is mapping and public_state.stage is defined and public_state.stage == "play" %}
+优先保护军旗，用工兵处理已知或可疑的雷，避免司令无谓暴露。能夺旗时立刻夺旗。
+{% endif %}
+只根据当前可见棋子与合法动作决策。

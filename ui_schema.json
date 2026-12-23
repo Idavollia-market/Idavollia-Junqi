@@ -1,0 +1,107 @@
+{
+  "schema_version": "1.2",
+  "phase_labels": {
+    "deploy": "布阵",
+    "play": "行棋",
+    "over": "终局"
+  },
+  "rules_guide": {
+    "title": "怎么玩《军棋》",
+    "sections": [
+      {
+        "heading": "三种玩法",
+        "paragraphs": [
+          "二人暗棋：双方只看见己方棋子，碰子由系统裁决大小。二人明棋：全部棋子正面朝上。四国军棋：四人两两对家同盟，采用四暗，须拔掉对方两面军旗。",
+          "开局先布阵。军旗必须在大本营，地雷只能在最后两排，炸弹不能在第一排，行营开局留空。可对调本方棋子，然后宣布布阵完毕。"
+        ]
+      },
+      {
+        "heading": "行棋与碰子",
+        "paragraphs": [
+          "公路每次一步。铁路上只要畅通，除工兵外只能沿直线滑行，工兵可以拐弯。行营中的棋子不能被攻击。进入大本营的棋子、地雷和军旗都不能再移动。",
+          "司令大于军长，依次到工兵。同级同尽。炸弹与任何棋子同尽。工兵可排雷，其他棋子碰雷则自身阵亡。任何可移动棋子都能夺旗。司令阵亡后该方军旗亮明。"
+        ]
+      },
+      {
+        "heading": "胜负",
+        "paragraphs": [
+          "二人局夺旗或使对方无子可走即胜。四国局须使对方两家都出局。连续多步不碰子时，当前行棋方判负，避免对局停滞。"
+        ]
+      }
+    ]
+  },
+  "action_dock": {
+    "actions": {
+      "ready": { "icon": "dock-ready" },
+      "swap": { "icon": "dock-swap" },
+      "march": { "icon": "dock-move" }
+    }
+  },
+  "components": [
+    { "component": "phase_hero" },
+    { "component": "seat_list" },
+    { "component": "sandbox_panel" },
+    { "component": "secret_drawer" },
+    { "component": "rules_guide" }
+  ],
+  "assets": {
+    "cover": "assets/cover.webp",
+    "images": {
+      "dock-ready": "assets/dock/ready.webp",
+      "dock-swap": "assets/dock/swap.webp",
+      "dock-move": "assets/dock/move.webp",
+      "back-red": "assets/back-red.webp",
+      "back-blue": "assets/back-blue.webp",
+      "back-green": "assets/back-green.webp",
+      "back-gold": "assets/back-gold.webp",
+      "red-flag": "assets/red-flag.webp",
+      "red-mine": "assets/red-mine.webp",
+      "red-bomb": "assets/red-bomb.webp",
+      "red-eng": "assets/red-eng.webp",
+      "red-plt": "assets/red-plt.webp",
+      "red-cmp": "assets/red-cmp.webp",
+      "red-btn": "assets/red-btn.webp",
+      "red-reg": "assets/red-reg.webp",
+      "red-brg": "assets/red-brg.webp",
+      "red-div": "assets/red-div.webp",
+      "red-army": "assets/red-army.webp",
+      "red-cmd": "assets/red-cmd.webp",
+      "blue-flag": "assets/blue-flag.webp",
+      "blue-mine": "assets/blue-mine.webp",
+      "blue-bomb": "assets/blue-bomb.webp",
+      "blue-eng": "assets/blue-eng.webp",
+      "blue-plt": "assets/blue-plt.webp",
+      "blue-cmp": "assets/blue-cmp.webp",
+      "blue-btn": "assets/blue-btn.webp",
+      "blue-reg": "assets/blue-reg.webp",
+      "blue-brg": "assets/blue-brg.webp",
+      "blue-div": "assets/blue-div.webp",
+      "blue-army": "assets/blue-army.webp",
+      "blue-cmd": "assets/blue-cmd.webp",
+      "green-flag": "assets/green-flag.webp",
+      "green-mine": "assets/green-mine.webp",
+      "green-bomb": "assets/green-bomb.webp",
+      "green-eng": "assets/green-eng.webp",
+      "green-plt": "assets/green-plt.webp",
+      "green-cmp": "assets/green-cmp.webp",
+      "green-btn": "assets/green-btn.webp",
+      "green-reg": "assets/green-reg.webp",
+      "green-brg": "assets/green-brg.webp",
+      "green-div": "assets/green-div.webp",
+      "green-army": "assets/green-army.webp",
+      "green-cmd": "assets/green-cmd.webp",
+      "gold-flag": "assets/gold-flag.webp",
+      "gold-mine": "assets/gold-mine.webp",
+      "gold-bomb": "assets/gold-bomb.webp",
+      "gold-eng": "assets/gold-eng.webp",
+      "gold-plt": "assets/gold-plt.webp",
+      "gold-cmp": "assets/gold-cmp.webp",
+      "gold-btn": "assets/gold-btn.webp",
+      "gold-reg": "assets/gold-reg.webp",
+      "gold-brg": "assets/gold-brg.webp",
+      "gold-div": "assets/gold-div.webp",
+      "gold-army": "assets/gold-army.webp",
+      "gold-cmd": "assets/gold-cmd.webp"
+    }
+  }
+}

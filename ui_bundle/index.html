@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>军棋 · 战地舆图</title>
+  <link rel="stylesheet" href="./panel.css">
+</head>
+<body>
+  <main id="stage" hidden>
+    <header>
+      <div class="title"><span id="mode"></span><span id="phase"></span></div>
+      <button type="button" id="zoom" aria-pressed="false">放大棋盘</button>
+    </header>
+    <div id="sides"></div>
+    <div id="scroll">
+      <div id="frame">
+        <section id="board" aria-label="军棋棋盘"></section>
+        <i class="corner"></i><i class="corner"></i><i class="corner"></i><i class="corner"></i>
+      </div>
+    </div>
+    <footer>
+      <p id="hint" aria-live="polite"></p>
+      <p id="summary"></p>
+      <p id="status" role="alert"></p>
+    </footer>
+  </main>
+  <script src="./actions.js"></script>
+  <script src="./motion-scheduler.js"></script>
+  <script src="./map.js"></script>
+  <script src="./panel.js"></script>
+</body>
+</html>

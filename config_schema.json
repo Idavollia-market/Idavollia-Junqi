@@ -1,0 +1,18 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["mode"],
+  "properties": {
+    "mode": {
+      "title": "玩法",
+      "description": "自动时两人局为暗棋、四人局为四国军棋。明棋仅支持两人。",
+      "default": "auto",
+      "oneOf": [
+        { "const": "auto", "title": "按人数自动" },
+        { "const": "dark", "title": "二人暗棋" },
+        { "const": "open", "title": "二人明棋" },
+        { "const": "four", "title": "四国军棋" }
+      ]
+    }
+  }
+}

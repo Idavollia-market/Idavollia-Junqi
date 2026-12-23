@@ -1,0 +1,40 @@
+schema_version: "1.2"
+plugin_id: "junqi"
+name: "军棋"
+version: "0.2.0"
+engine_api_version: "^2.0"
+author: "插件作者"
+license: "MIT"
+description: "二人暗棋、明棋与四国军棋。布阵后沿公路铁路行棋，夺旗或使对方无子可走即胜。"
+tags: ["棋类", "军棋", "策略"]
+category: "card_board"
+kind: "wasm"
+wasm_entry: "plugin.wasm"
+sandbox_limits:
+  max_memory_mb: 16
+  max_fuel_per_call: 10000000
+players:
+  min: 2
+  max: 4
+modes:
+  supports_local_solo: true
+  supports_remote_multiplayer: true
+  supports_all_ai_sim: true
+  requires_ai_gm: false
+capabilities:
+  floor_modes: ["sequential"]
+  channels: ["turn", "public"]
+  guest_install_required: false
+  chat_policy:
+    free_channels: ["public"]
+    action_speech: ["ready", "swap", "march"]
+    max_length: 200
+    ai_replies: true
+permissions:
+  network_access: false
+  filesystem_scope: "plugin_assets_ro"
+ui:
+  sandbox_bundle:
+    entry: ui_bundle/index.html
+integrity:
+  content_sha256: null
