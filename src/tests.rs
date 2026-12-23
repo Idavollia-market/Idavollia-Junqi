@@ -221,7 +221,12 @@ fn collect_leaves<'a>(node: &'a LayoutNode, out: &mut Vec<&'a StageComponent>) {
                 collect_leaves(child, out);
             }
         }
-        LayoutNode::Item { content, .. } => out.push(content),
+        LayoutNode::Item { content, props } => {
+            if matches!(content, StageComponent::SandboxPanel) {
+                assert_eq!(props.height, Some(LayoutSize::Auto));
+            }
+            out.push(content);
+        }
     }
 }
 

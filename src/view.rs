@@ -201,7 +201,7 @@ impl Game {
         let stage = layout(row([
             item(StageComponent::SandboxPanel)
                 .width(fr(2))
-                .height(fill())
+                .height(auto())
                 .min_width(440),
             sidebar,
         ]));

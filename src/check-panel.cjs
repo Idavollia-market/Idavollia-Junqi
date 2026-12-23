@@ -22,6 +22,7 @@ async function run(){
     })
     await page.goto('https://local.test/')
     await page.waitForFunction(()=>sent.some(x=>x.type==='ready'))
+    await page.evaluate(()=>panel.contentWindow.postMessage({type:'layout_mode',height:'auto'},'*'))
     const frame=page.frames()[1]
     const cells=frame.locator('.cell')
     const click=id=>frame.locator('[data-cell="'+id+'"]').click()
@@ -40,7 +41,7 @@ async function run(){
     }
     async function shot(name,width){
       await page.setViewportSize({width,height:1200})
-      await page.waitForTimeout(220)
+      await frame.waitForFunction(()=>innerHeight===Math.ceil(document.querySelector('#stage').getBoundingClientRect().height))
       assert(await frame.evaluate(()=>document.body.scrollWidth<=innerWidth))
       await frame.locator('#stage').screenshot({path:'target/output/playwright/'+name+'.png'})
     }
@@ -50,13 +51,17 @@ async function run(){
     await click(5)
     await click(6)
     const edits=()=>page.evaluate(()=>sent.filter(x=>x.type==='action_update'))
-    assert.deepEqual((await edits()).at(-1).payload,{a:5,b:6})
+    async function expectEdit(count,payload){
+      await page.waitForFunction(n=>sent.filter(x=>x.type==='action_update').length>=n,count)
+      assert.deepEqual((await edits())[count-1].payload,payload)
+    }
+    await expectEdit(1,{a:5,b:6})
     await sync('dark-2-1')
     await click(27)
     assert.equal(await frame.locator('.dest').count(),3)
     await shot('attack',375)
     await click(32)
-    assert.deepEqual((await edits()).at(-1).payload,{from:27,to:32})
+    await expectEdit(2,{from:27,to:32})
     await sync('dark-3-1',false,{batch_id:'1',cues:[{kind:'move',from:{kind:'custom',id:'5'},to:{kind:'custom',id:'11'}}]})
     assert.equal(await frame.locator('.arrival[data-cell="11"]').count(),1)
     await page.waitForTimeout(460)
@@ -81,7 +86,7 @@ async function run(){
     await shot('four-move',410)
     await frame.locator('#zoom').click()
     await click(124)
-    assert.deepEqual((await edits()).at(-1).payload,{from:57,to:124})
+    await expectEdit(3,{from:57,to:124})
     await page.emulateMedia({reducedMotion:'reduce'})
     await sync('four-5-1',true,{batch_id:'2',cues:[{kind:'move',from:{kind:'custom',id:'35'},to:{kind:'custom',id:'41'}}]})
     assert.equal(await frame.locator('.ghost,.flying').count(),0)
