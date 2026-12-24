@@ -20,7 +20,7 @@ let layoutHeightMode = 'auto'
 
 function reportHeight() {
   if (layoutHeightMode !== 'auto' || stage.hidden) return
-  const h = Math.ceil(stage.getBoundingClientRect().height)
+  const h = Math.ceil(stage.getBoundingClientRect().height + document.body.getBoundingClientRect().top)
   if (Number.isFinite(h) && h > 0) {
     parent.postMessage({ type: 'resize', height: h }, '*')
   }
@@ -46,6 +46,44 @@ function color(side) {
   return (pub.four ? ['red','green','blue','gold'] : ['red','blue'])[side]
 }
 
+function renderForces() {
+  const bar = byId('forces')
+  bar.replaceChildren()
+  bar.hidden = view.phase === 'deploy'
+  if (bar.hidden) return
+
+  const counts = pub.side_lexicon.map(() => 0)
+  for (const piece of pub.pieces) counts[piece.s]++
+  pub.side_lexicon.forEach((name, i) => {
+    const row = document.createElement('li')
+    row.className = color(i)
+    const active = view.phase === 'play' && pub.turn === i
+    if (active) row.setAttribute('aria-current', 'true')
+    const ally = pub.four && me != null && (me + 2) % 4 === i
+    const role = me === i ? '我' : ally ? '盟' : ''
+    const out = !pub.alive[i]
+    const exposed = !out && !pub.open && pub.flag_shown[i]
+    const status = out ? '出局' : counts[i] + ' 枚'
+    const details = [name, view.players[i].display_name, role === '我' ? '我方' : ally ? '盟方' : '',
+      active && '行棋中', out ? status : '在场 ' + status + '，离场 ' + (25 - counts[i]) + ' 枚',
+      exposed && '军旗已公开'].filter(Boolean).join(' · ')
+    row.title = details
+    row.setAttribute('aria-label', details)
+    row.classList.toggle('out', out)
+    row.append(name.split('·').pop())
+    if (role) {
+      const tag = document.createElement('small')
+      tag.textContent = role
+      row.append(tag)
+    }
+    const count = document.createElement('b')
+    count.textContent = status
+    row.append(count)
+    if (exposed) row.append('亮旗')
+    bar.append(row)
+  })
+}
+
 function pieceImage(piece) {
   const img = document.createElement('img')
   const visible = piece.v && ranks[piece.k]
@@ -54,38 +92,6 @@ function pieceImage(piece) {
   img.alt = pub.side_lexicon[piece.s]+' '+(visible ? pub.rank_lexicon[piece.k] : '暗子')
   img.draggable = false
   return img
-}
-
-function renderSeats() {
-  const sides = byId('sides')
-  sides.replaceChildren()
-  const count = pub.side_lexicon.map(() => 0)
-  for(const piece of pub.pieces) count[piece.s]++
-  pub.side_lexicon.forEach((name,i) => {
-    const current = view.phase !== 'over' && pub.turn === i
-    const seat = document.createElement('div')
-    const relation = i === me ? '我方' : pub.four && (i+2)%4 === me ? '盟友' : ''
-    const player = view.players?.[i]?.display_name
-    const label = document.createElement('strong')
-    const state = document.createElement('small')
-    const pos = (i+geo.turns)%4
-    seat.className = ['seat',color(i),'pos'+pos, current?'current':'', !pub.alive[i]?'dead':''].join(' ')
-    label.textContent = [name.split('·').pop(),relation].filter(Boolean).join(' · ')
-    state.textContent = !pub.alive[i] ? '已出局' : view.phase === 'deploy'
-      ? pub.ready[i] ? '已布阵' : current ? '布阵中' : '待布阵'
-      : count[i]+' 枚'+ (current ? ' · 行棋' : '')
-    seat.title = [player,name,relation,state.textContent].filter(Boolean).join(' · ')
-    seat.append(label,state)
-    if(pub.four) {
-      const nick = document.createElement('span')
-      nick.textContent = player || name
-      seat.prepend(nick)
-      root.append(seat)
-    } else {
-      seat.style.order = i === me ? 0 : 1
-      sides.append(seat)
-    }
-  })
 }
 
 function hint() {
@@ -114,7 +120,8 @@ function mark() {
     btn.classList.toggle('available',!busy && (moves.has(id) || swaps.has(id) || target))
     btn.setAttribute('aria-pressed',String(active))
   }
-  byId('hint').textContent = hint()
+  const prefix = view.phase === 'deploy' && me != null ? pub.side_lexicon[me]+' · ' : ''
+  byId('hint').textContent = prefix + hint()
 }
 
 function choose(id) {
@@ -135,6 +142,7 @@ function render(readOnly) {
   stage.classList.toggle('four',pub.four)
   byId('mode').textContent = pub.four ? '四国军棋' : pub.open ? '二人明棋' : '二人暗棋'
   byId('phase').textContent = view.phase === 'deploy' ? '布阵' : view.phase === 'play' ? '第 '+pub.ply+' 手' : '终局'
+  renderForces()
   byId('summary').textContent = pub.summary
   byId('status').textContent = ''
   const allowed = readOnly ? [] : view.allowed_actions || []
@@ -145,7 +153,6 @@ function render(readOnly) {
   root.style.aspectRatio = geo.width+' / '+geo.height
   root.replaceChildren()
   printMap(root,pub.board,geo,pub.four)
-  renderSeats()
   cells = new Map()
   const pieces = new Map(pub.pieces.map(p => [p.c,p]))
   for(const cell of pub.board.cells){

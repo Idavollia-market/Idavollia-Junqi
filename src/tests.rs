@@ -213,23 +213,6 @@ fn four_player_ready_starts_battle() {
     assert_eq!(state.phase.name, "play");
 }
 
-fn collect_leaves<'a>(node: &'a LayoutNode, out: &mut Vec<&'a StageComponent>) {
-    match node {
-        LayoutNode::Row { children, .. } | LayoutNode::Column { children, .. } => {
-            assert!(!children.is_empty(), "布局容器不得为空");
-            for child in children {
-                collect_leaves(child, out);
-            }
-        }
-        LayoutNode::Item { content, props } => {
-            if matches!(content, StageComponent::SandboxPanel) {
-                assert_eq!(props.height, Some(LayoutSize::Auto));
-            }
-            out.push(content);
-        }
-    }
-}
-
 #[test]
 fn schema_1_3_layout_and_viewers() {
     let mut state = init(2, json!({"mode": "dark"})).state;
@@ -249,11 +232,16 @@ fn schema_1_3_layout_and_viewers() {
             })
             .collect();
         assert_eq!(layouts.len(), 1, "每份投影必须包含且仅包含一棵 layout");
-        let mut leaves = Vec::new();
-        collect_leaves(layouts[0], &mut leaves);
-        assert!(leaves.iter().any(|c| matches!(c, StageComponent::SandboxPanel)));
-        assert!(leaves.iter().any(|c| matches!(c, StageComponent::PhaseHero)));
-        assert!(leaves.iter().any(|c| matches!(c, StageComponent::SeatList)));
+        match layouts[0] {
+            LayoutNode::Item {
+                content: StageComponent::NamedSandboxPanel { panel_id },
+                props,
+            } => {
+                assert_eq!(panel_id, "board");
+                assert_eq!(props.height, Some(LayoutSize::Vh(90)));
+            }
+            _ => panic!("布阵和行棋阶段均仅展示棋盘面板"),
+        }
         let has_drawer = view
             .ui_directives
             .iter()

@@ -39,8 +39,6 @@
   },
   "components": [
     { "component": "layout" },
-    { "component": "phase_hero" },
-    { "component": "seat_list" },
     { "component": "sandbox_panel" },
     { "component": "secret_drawer" },
     { "component": "rules_guide" }

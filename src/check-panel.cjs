@@ -13,8 +13,8 @@ async function run(){
     await page.route('https://local.test/**',route=>{
       const path=new URL(route.request().url()).pathname
       if(path==='/') return route.fulfill({contentType:'text/html',body:`<!doctype html>
-        <style>body{margin:0}iframe{display:block;border:none;width:100%}</style>
-        <script>window.sent=[];onmessage=({data})=>{sent.push(data);if(data.type==='resize')panel.height=data.height}</script>
+        <style>body{margin:0}iframe{display:block;border:none;width:100%;height:90vh}</style>
+        <script>window.sent=[];onmessage=({data})=>sent.push(data)</script>
         <iframe id="panel" sandbox="allow-scripts" src="/index.html"></iframe>`})
       return route.fulfill({path:'ui_bundle'+path,headers:{
         'Content-Security-Policy':"default-src 'none'; script-src https://local.test/; style-src https://local.test/ 'unsafe-inline'; img-src https://local.test/ data:"
@@ -22,12 +22,13 @@ async function run(){
     })
     await page.goto('https://local.test/')
     await page.waitForFunction(()=>sent.some(x=>x.type==='ready'))
-    await page.evaluate(()=>panel.contentWindow.postMessage({type:'layout_mode',height:'auto'},'*'))
+    await page.evaluate(()=>panel.contentWindow.postMessage({type:'layout_mode',height:'allocated'},'*'))
     const frame=page.frames()[1]
     const cells=frame.locator('.cell')
     const click=id=>frame.locator('[data-cell="'+id+'"]').click()
     async function sync(key,read_only=false,presentation=null){
       const view=views[key]
+      assert.equal(view.ui_directives[0].root.content.panel_id,'board')
       const old=await cells.first().elementHandle({timeout:500}).catch(()=>null)
       await page.evaluate(data=>panel.contentWindow.postMessage(data,'*'),{type:'view_sync',view,read_only,presentation})
       if(old) await old.waitForElementState('hidden')
@@ -38,11 +39,21 @@ async function run(){
       await frame.evaluate(()=>Promise.all(Array.from(document.images,i=>i.decode())))
       assert.equal(await cells.count(),view.public_state.board.cells.length)
       assert.equal(await frame.locator('img[src*="back-"]').count(),view.public_state.pieces.filter(p=>!p.v).length)
+      const bar=frame.locator('#forces')
+      assert.equal(await bar.isVisible(),view.phase!=='deploy')
+      assert.equal(await bar.locator('li').count(),view.phase==='deploy'?0:view.players.length)
+      assert.equal(await bar.locator('[aria-current]').count(),view.phase==='play'?1:0)
+      if(view.phase==='play'){
+        const current=bar.locator('li').nth(view.public_state.turn)
+        assert.equal(await current.getAttribute('aria-current'),'true')
+        assert.equal(await bar.locator('small').count(),view.private_state.side==null?0:view.public_state.four?2:1)
+      }
     }
-    async function shot(name,width){
-      await page.setViewportSize({width,height:1200})
-      await frame.waitForFunction(()=>innerHeight===Math.ceil(document.querySelector('#stage').getBoundingClientRect().height))
+    async function shot(name,width,height=1200){
+      await page.setViewportSize({width,height})
+      await page.waitForTimeout(220)
       assert(await frame.evaluate(()=>document.body.scrollWidth<=innerWidth))
+      assert(await frame.evaluate(()=>[...document.querySelectorAll('#forces li')].every(el=>el.scrollWidth<=el.clientWidth)))
       await frame.locator('#stage').screenshot({path:'target/output/playwright/'+name+'.png'})
     }
     fs.mkdirSync('target/output/playwright',{recursive:true})
@@ -72,6 +83,7 @@ async function run(){
     await click(11)
     assert.equal((await edits()).length,2)
     await sync('open-2-2')
+    assert.doesNotMatch(await frame.locator('#forces').innerText(),/亮旗/)
     await shot('open',420)
     await sync('four-4-0',true)
     assert.match(await frame.locator('#hint').innerText(),/只读/)
@@ -81,6 +93,8 @@ async function run(){
       assert(await frame.evaluate(()=>[...document.images].filter(i=>!i.src.includes('back-')).every(i=>parseFloat(i.parentElement.style.top)>50)))
     }
     await sync('four-4-1')
+    await shot('laptop',1366,768)
+    assert.equal(await frame.locator('#forces').evaluate(el=>el.offsetHeight),28)
     await shot('four',900)
     await click(57)
     await shot('four-move',410)
@@ -92,6 +106,29 @@ async function run(){
     assert.equal(await frame.locator('.ghost,.flying').count(),0)
     await sync('dark-2-1',true)
     assert.equal(await frame.locator('.arrival,.origin').count(),0)
+    await frame.locator('#zoom').click()
+    views.exposed=structuredClone(views['four-4-1'])
+    const state=views.exposed.public_state
+    state.flag_shown[0]=true
+    state.alive[1]=false
+    state.pieces=state.pieces.filter(p=>p.s!==1)
+    state.pieces.splice(state.pieces.findIndex(p=>p.s===0),1)
+    await sync('exposed')
+    assert.match(await frame.locator('#forces .red').innerText(),/24 枚\s*亮旗/)
+    assert.match(await frame.locator('#forces .green').innerText(),/出局/)
+    await shot('exposed',320)
+    await shot('exposed-wide',1366,768)
+    await shot('landscape',760,412)
+    views.end={...views.exposed,phase:'over'}
+    await sync('end',true)
+    await sync('four-0-1')
+    await page.evaluate(()=>{
+      window.onmessage=({data})=>{
+        if(data.type==='resize') panel.style.height=data.height+'px'
+      }
+      panel.contentWindow.postMessage({type:'layout_mode',height:'auto'},'*')
+    })
+    await frame.waitForFunction(()=>innerHeight===Math.ceil(document.querySelector('#stage').getBoundingClientRect().bottom))
     assert.deepEqual(errors,[])
     console.log('通过布阵、行棋、方向、只读、暗棋、明棋、四国与缩放检查')
   } finally { await browser.close() }
