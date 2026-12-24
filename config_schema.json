@@ -2,6 +2,15 @@
   "type": "object",
   "additionalProperties": false,
   "required": ["mode"],
+  "x-atp": {
+    "mode": {
+      "options": [
+        { "value": "dark", "when": { "players": [2, 2] }, "reason": "二人暗棋需要两名玩家。" },
+        { "value": "open", "when": { "players": [2, 2] }, "reason": "二人明棋需要两名玩家。" },
+        { "value": "four", "when": { "players": [4, 4] }, "reason": "四国军棋需要四名玩家。" }
+      ]
+    }
+  },
   "properties": {
     "mode": {
       "title": "玩法",
