@@ -1,11 +1,11 @@
 schema_version: "1.3"
 plugin_id: "junqi"
 name: "军棋"
-version: "0.3.2"
+version: "0.4.4"
 engine_api_version: "^2.0"
 author: "插件作者"
 license: "MIT"
-description: "二人暗棋、明棋与四国军棋。布阵后沿公路铁路行棋，夺旗或使对方无子可走即胜。"
+description: "二人暗棋、二人翻棋与四国军棋。翻棋混洗扣放，首翻工兵定色，排雷夺旗。"
 tags: ["棋类", "军棋", "策略"]
 category: "card_board"
 kind: "wasm"
@@ -23,12 +23,12 @@ modes:
   supports_all_ai_sim: true
   requires_ai_gm: false
 capabilities:
-  floor_modes: ["sequential"]
+  floor_modes: ["concurrent", "sequential"]
   channels: ["turn", "public"]
-  guest_install_required: false
+  guest_install_required: true
   chat_policy:
     free_channels: ["public"]
-    action_speech: ["ready", "swap", "march"]
+    action_speech: ["ready", "flip", "march"]
     max_length: 200
     ai_replies: true
 permissions:
@@ -36,6 +36,7 @@ permissions:
   filesystem_scope: "plugin_assets_ro"
 ui:
   sandbox_bundle:
-    entry: ui_bundle/index.html
+    panels:
+      board: { entry: ui_bundle/index.html }
 integrity:
   content_sha256: null

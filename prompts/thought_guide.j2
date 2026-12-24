@@ -1,7 +1,11 @@
 {# atp:direct #}
 {% if public_state is mapping and public_state.stage is defined and public_state.stage == "deploy" %}
-先确认军旗、地雷和炸弹位置合法，必要时对调后再宣布布阵完毕。
+各方同时布阵。检查本方军旗、地雷和炸弹位置，如有调整，按格号升序提交完整 formation，否则使用空对象。只提交一次 ready，不必等其他人。
 {% elif public_state is mapping and public_state.stage is defined and public_state.stage == "play" %}
+{% if public_state.mode == "flip" %}
+只从合法候选中选择。定色前翻一枚扣子。定色后优先夺旗，用工兵或炸弹清除敌雷，保护己方工兵，缺少合适走法时继续翻棋。
+{% else %}
 优先保护军旗，用工兵处理已知或可疑的雷，避免司令无谓暴露。能夺旗时立刻夺旗。
+{% endif %}
 {% endif %}
 只根据当前可见棋子与合法动作决策。

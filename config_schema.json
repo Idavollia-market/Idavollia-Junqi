@@ -6,7 +6,7 @@
     "mode": {
       "options": [
         { "value": "dark", "when": { "players": [2, 2] }, "reason": "二人暗棋需要两名玩家。" },
-        { "value": "open", "when": { "players": [2, 2] }, "reason": "二人明棋需要两名玩家。" },
+        { "value": "flip", "when": { "players": [2, 2] }, "reason": "二人翻棋需要两名玩家。" },
         { "value": "four", "when": { "players": [4, 4] }, "reason": "四国军棋需要四名玩家。" }
       ]
     }
@@ -14,12 +14,12 @@
   "properties": {
     "mode": {
       "title": "玩法",
-      "description": "自动时两人局为暗棋、四人局为四国军棋。明棋仅支持两人。",
+      "description": "自动时两人局为暗棋，四人局为四国军棋。翻棋仅支持两人。",
       "default": "auto",
       "oneOf": [
         { "const": "auto", "title": "按人数自动" },
         { "const": "dark", "title": "二人暗棋" },
-        { "const": "open", "title": "二人明棋" },
+        { "const": "flip", "title": "二人翻棋" },
         { "const": "four", "title": "四国军棋" }
       ]
     }

@@ -10,9 +10,10 @@
   <main id="stage" hidden>
     <header>
       <div class="title"><span id="mode"></span><span id="phase"></span></div>
+      <button type="button" id="undo" hidden>撤销</button>
       <button type="button" id="zoom" aria-pressed="false">放大棋盘</button>
+      <ul id="forces" aria-label="战况" hidden></ul>
     </header>
-    <div id="sides"></div>
     <div id="scroll">
       <div id="frame">
         <section id="board" aria-label="军棋棋盘"></section>
@@ -28,6 +29,7 @@
   <script src="./actions.js"></script>
   <script src="./motion-scheduler.js"></script>
   <script src="./map.js"></script>
+  <script src="./deploy.js"></script>
   <script src="./panel.js"></script>
 </body>
 </html>

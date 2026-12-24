@@ -2,7 +2,7 @@
 
 [package]
 name = "atp-junqi"
-version = "0.3.2"
+version = "0.4.4"
 edition = "2024"
 rust-version = "1.100.1"
 publish = false
