@@ -21,21 +21,25 @@ impl Config {
         } else {
             value
         };
-        let parsed: Self = serde_json::from_value(cfg)
+        let mut parsed: Self = serde_json::from_value(cfg)
             .map_err(|_| AbiError::new("invalid_config", "开局配置无法解析。"))?;
-        let mode = parsed.mode.as_str();
-        if !matches!(mode, "auto" | "dark" | "open" | "four") {
-            return Err(AbiError::new("invalid_config", "玩法只能是自动、二人暗棋、明棋或四国军棋。"));
+        // 旧房间配置沿用原二人明棋选项，新局统一进入翻棋。
+        if parsed.mode == "open" {
+            parsed.mode = "flip".into();
         }
-        let (four, open) = match (players, mode) {
+        let mode = parsed.mode.as_str();
+        if !matches!(mode, "auto" | "dark" | "flip" | "four") {
+            return Err(AbiError::new("invalid_config", "玩法只能是自动、二人暗棋、翻棋或四国军棋。"));
+        }
+        let (four, flip) = match (players, mode) {
             (2, "auto" | "dark") => (false, false),
-            (2, "open") => (false, true),
+            (2, "flip") => (false, true),
             (4, "auto" | "four") => (true, false),
             (2, "four") => {
                 return Err(AbiError::new("invalid_config", "四国军棋需要四名玩家。"));
             }
-            (4, "dark" | "open") => {
-                return Err(AbiError::new("invalid_config", "二人暗棋和明棋需要两名玩家。"));
+            (4, "dark" | "flip") => {
+                return Err(AbiError::new("invalid_config", "二人暗棋和翻棋需要两名玩家。"));
             }
             _ => {
                 return Err(AbiError::new(
@@ -44,7 +48,7 @@ impl Config {
                 ));
             }
         };
-        Ok((parsed, four, open))
+        Ok((parsed, four, flip))
     }
 }
 
@@ -77,6 +81,8 @@ pub struct Piece {
     pub side: u8,
     pub rank: u8,
     pub cell: Option<u16>,
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub covered: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -84,7 +90,10 @@ pub struct Game {
     pub room: String,
     pub config: Config,
     pub four: bool,
-    pub open: bool,
+    #[serde(default)]
+    pub flip: bool,
+    /// 翻棋以第一枚工兵定色。定色前 turn 表示座位下标，之后表示军色。
+    pub red_seat: Option<usize>,
     pub seats: Vec<Seat>,
     pub pieces: Vec<Piece>,
     pub deployed: Vec<bool>,
@@ -94,7 +103,6 @@ pub struct Game {
     pub stage: Stage,
     pub ply: u32,
     pub idle: u32,
-    pub swaps: Vec<u8>,
     pub last: String,
     pub result: Option<VictoryResult>,
 }
@@ -104,7 +112,7 @@ impl Game {
         Board::new(self.four)
     }
 
-    pub fn new(room: String, seats: Vec<Seat>, config: Config, four: bool, open: bool) -> Self {
+    pub fn new(room: String, seats: Vec<Seat>, config: Config, four: bool, flip: bool, rng: &mut impl plugin_sdk::PluginRng) -> Self {
         let n = seats.len();
         let board = Board::new(four);
         let mut pieces = Vec::new();
@@ -114,25 +122,38 @@ impl Game {
                     side,
                     rank,
                     cell: Some(cell),
+                    covered: flip,
                 });
+            }
+        }
+        if flip {
+            // 只洗棋子，格位顺序固定，避免通过列表顺序推断扣子的阵营或军衔。
+            let cells: Vec<_> = pieces.iter().map(|p| p.cell).collect();
+            rng.shuffle(&mut pieces);
+            for (piece, cell) in pieces.iter_mut().zip(cells) {
+                piece.cell = cell;
             }
         }
         Self {
             room,
             config,
             four,
-            open,
+            flip,
+            red_seat: None,
             seats,
             pieces,
-            deployed: vec![false; n],
+            deployed: vec![flip; n],
             alive: vec![true; n],
-            flag_shown: vec![open; n],
+            flag_shown: vec![false; n],
             turn: 0,
-            stage: Stage::Deploy,
-            ply: 0,
+            stage: if flip { Stage::Play } else { Stage::Deploy },
+            ply: u32::from(flip),
             idle: 0,
-            swaps: vec![0; n],
-            last: "各方按默认阵型就位，可对调本方棋子后宣布布阵完毕。".into(),
+            last: if flip {
+                "轮流翻棋，先翻出工兵者执该颜色。".into()
+            } else {
+                "各方同时布阵，确认后锁定阵型。全员就绪后红军先行。".into()
+            },
             result: None,
         }
     }
@@ -141,11 +162,15 @@ impl Game {
         Phase {
             name: self.stage.key().into(),
             round_num: self.ply.max(1),
-            floor_mode: FloorMode::Sequential,
-            active_speaker_id: if self.stage == Stage::Over {
+            floor_mode: if self.stage == Stage::Deploy {
+                FloorMode::Concurrent
+            } else {
+                FloorMode::Sequential
+            },
+            active_speaker_id: if self.stage != Stage::Play {
                 None
             } else {
-                Some(self.seats[self.turn].actor_id.clone())
+                Some(self.seats[self.seat_index(self.turn)].actor_id.clone())
             },
         }
     }
@@ -162,6 +187,25 @@ impl Game {
 
     pub fn side_of(&self, actor: &str) -> Option<usize> {
         self.seats.iter().position(|s| s.actor_id == actor)
+            .map(|seat| seat ^ self.red_seat.unwrap_or(0))
+    }
+
+    pub fn seat_index(&self, side: usize) -> usize {
+        side ^ self.red_seat.unwrap_or(0)
+    }
+
+    pub fn pending_color(&self) -> bool {
+        self.flip && self.red_seat.is_none()
+    }
+
+    pub fn covered_cells(&self) -> Vec<u16> {
+        self.pieces.iter().filter(|p| p.covered).filter_map(|p| p.cell).collect()
+    }
+
+    pub fn mines_left(&self, side: u8) -> usize {
+        self.pieces.iter().filter(|p| {
+            p.side == side && p.rank == Rank::Mine as u8 && p.cell.is_some()
+        }).count()
     }
 
     fn allied(&self, a: u8, b: u8) -> bool {
@@ -173,20 +217,27 @@ impl Game {
 
     pub fn legal_moves(&self, side: u8) -> Vec<(u16, u16)> {
         let board = self.board();
-        let occ = self.occ(&board);
-        let lines = rail_lines(&board);
+        self.moves_on(side, &board, &rail_lines(&board))
+    }
+
+    /// 单次投影中棋盘、铁路与合法行动共用同一份拓扑。
+    pub(crate) fn moves_on(&self, side: u8, board: &Board, lines: &[Vec<u16>]) -> Vec<(u16, u16)> {
+        if self.pending_color() {
+            return Vec::new();
+        }
+        let occ = self.occ(board);
         let mut out = Vec::new();
         for (idx, piece) in self.pieces.iter().enumerate() {
-            if piece.side != side {
+            if piece.covered || piece.side != side {
                 continue;
             }
             let Some(from) = piece.cell else { continue };
             let rank = Rank::from_u8(piece.rank).unwrap();
-            if !rank.movable() || board.is_hq(from) {
+            if !rank.movable() || (!self.flip && board.is_hq(from)) {
                 continue;
             }
             let mut dests = Vec::new();
-            self.collect_dests(&board, &occ, idx, from, rank, &lines, &mut dests);
+            self.collect_dests(board, &occ, idx, from, rank, lines, &mut dests);
             dests.sort_unstable();
             dests.dedup();
             for to in dests {
@@ -262,8 +313,11 @@ impl Game {
         match occ[to as usize] {
             None => true,
             Some(i) => {
-                let other = self.pieces[i].side;
-                if self.allied(side, other) {
+                let target = &self.pieces[i];
+                if target.covered || self.allied(side, target.side) {
+                    return false;
+                }
+                if self.flip && target.rank == Rank::Flag as u8 && self.mines_left(target.side) > 0 {
                     return false;
                 }
                 !board.is_camp(to)
@@ -293,15 +347,13 @@ impl Game {
         from
     }
 
-    fn next_deploy(&self, from: usize) -> Option<usize> {
-        let n = self.seats.len();
-        for step in 0..n {
-            let i = (from + step) % n;
-            if !self.deployed[i] {
-                return Some(i);
-            }
+    /// 行动资格由布阵确认状态或行棋轮次决定，投影、校验和代行共用。
+    pub(crate) fn can_act(&self, side: usize) -> bool {
+        match self.stage {
+            Stage::Deploy => !self.deployed[side],
+            Stage::Play => self.turn == side,
+            Stage::Over => false,
         }
-        None
     }
 
     fn flag_cell(&self, side: u8) -> Option<u16> {
@@ -323,7 +375,7 @@ impl Game {
         }
         events.push(event(
             "army_fallen",
-            Some(self.seats[side as usize].actor_id.clone()),
+            Some(self.seats[self.seat_index(side as usize)].actor_id.clone()),
             json!({"side": side, "reason": reason, "summary": format!("{}出局。", side_name(side, self.four))}),
         ));
         self.check_end();
@@ -372,7 +424,7 @@ impl Game {
             },
             winner_ids: winners
                 .into_iter()
-                .map(|i| self.seats[i].actor_id.clone())
+                .map(|i| self.seats[self.seat_index(i)].actor_id.clone())
                 .collect(),
             reason: reason.into(),
             summary: summary.into(),
@@ -385,7 +437,7 @@ impl Game {
             return;
         }
         let limit = if self.four { 80 } else { 31 };
-        if self.idle >= limit {
+        if !self.flip && self.idle >= limit {
             let side = self.turn as u8;
             self.eliminate(side, events, "idle");
         }
@@ -396,7 +448,7 @@ impl Game {
                 self.turn = self.next_alive(self.turn);
                 continue;
             }
-            if self.legal_moves(self.turn as u8).is_empty() {
+            if !self.pieces.iter().any(|p| p.covered) && self.legal_moves(self.turn as u8).is_empty() {
                 let side = self.turn as u8;
                 self.eliminate(side, events, "stuck");
                 if self.stage == Stage::Play {
@@ -406,7 +458,7 @@ impl Game {
             }
             break;
         }
-        if self.ply >= 360 && self.stage == Stage::Play {
+        if self.ply >= (if self.flip { 361 } else { 360 }) && self.stage == Stage::Play {
             self.finish(vec![], "", "ply_limit", "步数达到上限，本局和棋。");
         }
     }
@@ -415,58 +467,45 @@ impl Game {
         let Some(side) = self.side_of(actor) else {
             return Err("不是本局玩家。".into());
         };
-        if self.stage == Stage::Over {
-            return Err("本局已经结束。".into());
-        }
-        if self.turn != side {
-            return Err("还没有轮到你。".into());
+        if !self.can_act(side) {
+            return Err(match self.stage {
+                Stage::Deploy => "已确认布阵，阵型已锁定。",
+                Stage::Play => "还没有轮到你。",
+                Stage::Over => "本局已经结束。",
+            }.into());
         }
         match (self.stage, action.action_type.as_str()) {
             (Stage::Deploy, "ready") => {
-                if action.payload.as_object().is_some_and(|o| o.is_empty()) || action.payload.is_null()
-                {
-                    valid_setup(&self.board(), side as u8, &self.setup_cells(side as u8))
-                        .map_err(|e| e.to_string())?;
-                    Ok(Cmd::Ready)
-                } else {
-                    Err("宣布布阵完毕不需要额外参数。".into())
-                }
-            }
-            (Stage::Deploy, "swap") => {
-                let a = action.payload["a"].as_u64().ok_or("请选择第一枚棋子。")? as u16;
-                let b = action.payload["b"].as_u64().ok_or("请选择第二枚棋子。")? as u16;
-                if a == b {
-                    return Err("请选择两枚不同的棋子对调。".into());
-                }
-                if self.swaps[side] >= 40 {
-                    return Err("对调次数已满，请宣布布阵完毕。".into());
-                }
-                let board = self.board();
-                let home = board.home_cells(side as u8);
-                if !home.contains(&a) || !home.contains(&b) {
-                    return Err("只能对调本方已布下的棋子。".into());
-                }
+                // 草稿仅在客户端编辑。最终阵型按本方格号升序提交，不能指定其他席位或格位。
                 let mut cells = self.setup_cells(side as u8);
-                let ia = cells.iter().position(|c| c.0 == a).ok_or("起点没有棋子。")?;
-                let ib = cells.iter().position(|c| c.0 == b).ok_or("终点没有棋子。")?;
-                cells.swap(ia, ib);
-                // swap ranks at cells
-                let mut swapped = self.setup_cells(side as u8);
-                let ra = swapped.iter().find(|c| c.0 == a).unwrap().1;
-                let rb = swapped.iter().find(|c| c.0 == b).unwrap().1;
-                for item in &mut swapped {
-                    if item.0 == a {
-                        item.1 = rb;
-                    } else if item.0 == b {
-                        item.1 = ra;
+                match &action.payload {
+                    Value::Null => {}
+                    Value::Object(fields) if fields.is_empty() => {}
+                    Value::Object(fields) if fields.len() == 1 && fields.contains_key("formation") => {
+                        let ranks = fields["formation"].as_array()
+                            .filter(|r| r.len() == cells.len()).ok_or("阵型需要 25 枚棋子。")?;
+                        for ((_, rank), value) in cells.iter_mut().zip(ranks) {
+                            *rank = value.as_u64().and_then(|n| u8::try_from(n).ok())
+                                .ok_or("无效的棋子编号。")?;
+                        }
                     }
+                    _ => return Err("请提交本方阵型或使用默认阵型。".into()),
                 }
-                valid_setup(&board, side as u8, &swapped).map_err(|e| e.to_string())?;
-                Ok(Cmd::Swap { a, b })
+                valid_setup(&self.board(), side as u8, &cells).map_err(|e| e.to_string())?;
+                Ok(Cmd::Ready { side, cells })
+            }
+            (Stage::Play, "flip") if self.flip => {
+                let cell = action.payload["cell"].as_u64()
+                    .and_then(|n| u16::try_from(n).ok()).ok_or("请选择一枚扣子。")?;
+                if action.payload.as_object().is_none_or(|o| o.len() != 1)
+                    || !self.covered_cells().contains(&cell) {
+                    return Err("只能翻开一枚尚未亮出的棋子。".into());
+                }
+                Ok(Cmd::Flip { cell })
             }
             (Stage::Play, "march") => {
-                let from = action.payload["from"].as_u64().ok_or("请选择要走的棋子。")? as u16;
-                let to = action.payload["to"].as_u64().ok_or("请选择落点。")? as u16;
+                let from = action.payload["from"].as_u64().and_then(|n| u16::try_from(n).ok()).ok_or("请选择要走的棋子。")?;
+                let to = action.payload["to"].as_u64().and_then(|n| u16::try_from(n).ok()).ok_or("请选择落点。")?;
                 if !self
                     .legal_moves(side as u8)
                     .iter()
@@ -482,17 +521,21 @@ impl Game {
 
     pub fn apply(&mut self, actor: &str, cmd: Cmd, events: &mut Vec<NewEvent>) {
         match cmd {
-            Cmd::Ready => {
-                let side = self.turn;
+            Cmd::Ready { side, cells } => {
+                // 只改变对应格子的兵种，公开列表的格位顺序保持不变。
+                for piece in self.pieces.iter_mut().filter(|p| p.side as usize == side) {
+                    let pos = cells.binary_search_by_key(&piece.cell.unwrap(), |&(c, _)| c).unwrap();
+                    piece.rank = cells[pos].1;
+                }
                 self.deployed[side] = true;
                 events.push(event(
                     "army_ready",
                     Some(actor.into()),
                     json!({"side": side, "summary": format!("{}布阵完毕。", side_name(side as u8, self.four))}),
                 ));
-                if let Some(next) = self.next_deploy(side + 1) {
-                    self.turn = next;
-                    self.last = format!("等待{}布阵。", side_name(next as u8, self.four));
+                let ready = self.deployed.iter().filter(|&&done| done).count();
+                if ready < self.seats.len() {
+                    self.last = format!("已有 {ready}/{} 方确认布阵，等待其他玩家。", self.seats.len());
                 } else {
                     self.stage = Stage::Play;
                     self.turn = 0;
@@ -506,30 +549,30 @@ impl Game {
                     self.ensure_can_act(events);
                 }
             }
-            Cmd::Swap { a, b } => {
-                let side = self.turn as u8;
-                let ia = self
-                    .pieces
-                    .iter()
-                    .position(|p| p.side == side && p.cell == Some(a))
-                    .unwrap();
-                let ib = self
-                    .pieces
-                    .iter()
-                    .position(|p| p.side == side && p.cell == Some(b))
-                    .unwrap();
-                self.pieces[ia].cell = Some(b);
-                self.pieces[ib].cell = Some(a);
-                self.swaps[self.turn] += 1;
-                self.last = "已对调两枚棋子。".into();
-                events.push(NewEvent {
-                    event_type: "piece_swapped".into(),
-                    actor_id: Some(actor.into()),
-                    payload: json!({"a": a, "b": b}),
-                    visibility: VisibilityScope::Players {
-                        targets: vec![actor.into()],
-                    },
-                });
+            Cmd::Flip { cell } => {
+                let piece = self.pieces.iter_mut().find(|p| p.cell == Some(cell)).unwrap();
+                piece.covered = false;
+                let side = piece.side;
+                let rank = Rank::from_u8(piece.rank).unwrap();
+                let name = side_name(side, false);
+                let player = &self.seats[self.seat_index(self.turn)].display_name;
+                self.last = format!("{player} 翻开格 {cell} 的{name}{}。", rank.name());
+                if rank == Rank::Flag {
+                    self.flag_shown[side as usize] = true;
+                }
+                if self.pending_color() && rank == Rank::Engineer {
+                    self.red_seat = Some(self.turn ^ side as usize);
+                    self.turn = side as usize;
+                    self.last = format!("{player} 翻出首枚工兵，执{name}。");
+                }
+                events.push(event("piece_flipped", Some(actor.into()), json!({
+                    "cell": cell, "side": side, "rank": rank as u8,
+                    "red_seat": self.red_seat, "summary": self.last,
+                })));
+                self.idle = 0;
+                self.ply += 1;
+                self.turn = self.next_alive(self.turn);
+                self.ensure_can_act(events);
             }
             Cmd::March { from, to } => self.march(actor, from, to, events),
         }
@@ -613,13 +656,13 @@ impl Game {
             "combat": combat,
             "result": result,
             "summary": summary,
-            "asset": if self.open {
+            "asset": if self.flip {
                 format!("{}-{}", side_key(attacker_side, self.four), attacker_rank.key())
             } else {
                 format!("back-{}", side_key(attacker_side, self.four))
             }
         });
-        if self.open {
+        if self.flip {
             payload["rank"] = json!(attacker_rank as u8);
         }
         events.push(event("piece_moved", Some(actor.into()), payload));
@@ -630,7 +673,7 @@ impl Game {
     }
 
     fn after_loss(&mut self, side: u8, rank: Rank, events: &mut Vec<NewEvent>) {
-        if rank == Rank::Commander && !self.flag_shown[side as usize] {
+        if !self.flip && rank == Rank::Commander && !self.flag_shown[side as usize] {
             self.flag_shown[side as usize] = true;
             if let Some(cell) = self.flag_cell(side) {
                 events.push(event(
@@ -644,7 +687,7 @@ impl Game {
 
     pub fn fallback(&self, actor: &str) -> Option<GameAction> {
         let side = self.side_of(actor)?;
-        if self.stage == Stage::Over || self.turn != side {
+        if !self.can_act(side) {
             return None;
         }
         if self.stage == Stage::Deploy {
@@ -655,8 +698,17 @@ impl Game {
                 expected_phase_seq: None,
             });
         }
-        let moves = self.legal_moves(side as u8);
+        // 兜底只依据公开格号翻棋，全部翻完后才按可见目标行军。
+        if let Some(cell) = self.covered_cells().first() {
+            return Some(GameAction {
+                action_type: "flip".into(),
+                payload: json!({"cell":cell}),
+                client_req_id: None,
+                expected_phase_seq: None,
+            });
+        }
         let board = self.board();
+        let moves = self.moves_on(side as u8, &board, &rail_lines(&board));
         let occ = self.occ(&board);
         let pick = moves
             .iter()
@@ -699,8 +751,8 @@ impl Game {
 }
 
 pub enum Cmd {
-    Ready,
-    Swap { a: u16, b: u16 },
+    Ready { side: usize, cells: Vec<(u16, u8)> },
+    Flip { cell: u16 },
     March { from: u16, to: u16 },
 }
 
@@ -727,13 +779,11 @@ pub fn rail_lines(board: &Board) -> Vec<Vec<u16>> {
         lines.push(vec![id(5, 2), id(6, 2)]);
         return lines;
     }
-    let find = |x: i8, y: i8| {
-        board
-            .nodes
-            .iter()
-            .position(|n| n.x == x && n.y == y)
-            .map(|i| i as u16)
-    };
+    let mut grid = [[None; 17]; 17];
+    for (id, node) in board.nodes.iter().enumerate() {
+        grid[node.y as usize][node.x as usize] = Some(id as u16);
+    }
+    let find = |x: i8, y: i8| grid[y as usize][x as usize];
     // 各家半场横纵铁路
     for y in [1i8, 5] {
         lines.push((6..11).filter_map(|x| find(x, y)).collect());

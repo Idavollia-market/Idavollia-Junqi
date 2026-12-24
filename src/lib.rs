@@ -1,4 +1,4 @@
-//! 军棋插件：二人暗棋、明棋与四国军棋。权威状态由宿主保存，视角裁剪在投影阶段完成。
+//! 军棋插件：二人暗棋、翻棋与四国军棋。权威状态由宿主保存，视角裁剪在投影阶段完成。
 
 #![cfg_attr(not(test), no_std)]
 extern crate alloc;
@@ -31,7 +31,7 @@ fn encode(game: &Game) -> Result<Value, AbiError> {
 }
 
 impl AtpPlugin for JunqiGame {
-    fn init_game(&self, mut input: InitGameInput, _rng: &mut impl PluginRng) -> Result<InitGameOutput, AbiError> {
+    fn init_game(&self, mut input: InitGameInput, rng: &mut impl PluginRng) -> Result<InitGameOutput, AbiError> {
         input.players.retain(|p| p.player_type != PlayerType::Gm);
         input.players.sort_by_key(|p| p.seat_no);
         let mut ids = BTreeSet::new();
@@ -50,7 +50,7 @@ impl AtpPlugin for JunqiGame {
         if n != 2 && n != 4 {
             return Err(AbiError::new("invalid_players", "军棋只支持两人或四人。"));
         }
-        let (config, four, open) = Config::read(input.config, n)?;
+        let (config, four, flip) = Config::read(input.config, n)?;
         let seats: Vec<Seat> = input
             .players
             .into_iter()
@@ -67,8 +67,8 @@ impl AtpPlugin for JunqiGame {
                 (
                     s.actor_id.clone(),
                     PlayerIdentity {
-                        role_id: Some(pieces::side_key(i as u8, four).into()),
-                        team_id: Some(if four {
+                        role_id: (!flip).then(|| pieces::side_key(i as u8, four).into()),
+                        team_id: (!flip).then(|| if four {
                             if i % 2 == 0 { "sn".into() } else { "ew".into() }
                         } else {
                             pieces::side_key(i as u8, false).into()
@@ -77,7 +77,7 @@ impl AtpPlugin for JunqiGame {
                 )
             })
             .collect();
-        let game = Game::new(input.room_id, seats, config, four, open);
+        let game = Game::new(input.room_id, seats, config, four, flip, rng);
         Ok(InitGameOutput {
             state: PluginState {
                 phase: game.phase(),
@@ -87,7 +87,7 @@ impl AtpPlugin for JunqiGame {
             events: vec![game::event(
                 "game_created",
                 None,
-                serde_json::json!({"summary": game.last, "four": four, "open": open}),
+                serde_json::json!({"summary": game.last, "four": four, "flip": flip}),
             )],
         })
     }
@@ -102,7 +102,7 @@ impl AtpPlugin for JunqiGame {
             Err(message) => ValidationResult::Invalid {
                 code: "illegal_action".into(),
                 message,
-                hint: Some("请按当前阶段选择合法的布阵或走棋。".into()),
+                hint: Some("请按当前阶段选择合法的布阵、翻棋或走棋。".into()),
             },
         })
     }
@@ -114,7 +114,18 @@ impl AtpPlugin for JunqiGame {
             .parse(&input.actor_id, &input.action)
             .map_err(|msg| AbiError::new("illegal_action", msg))?;
         let mut events = vec![];
+        let pending = game.pending_color();
         game.apply(&input.actor_id, cmd, &mut events);
+        if pending && !game.pending_color() {
+            for side in 0..2 {
+                let seat = &game.seats[game.seat_index(side)];
+                let color = pieces::side_key(side as u8, false);
+                state.identities.insert(seat.actor_id.clone(), PlayerIdentity {
+                    role_id: Some(color.into()),
+                    team_id: Some(color.into()),
+                });
+            }
+        }
         let phase = game.phase();
         let reenter_phase = phase.name == state.phase.name
             && phase.round_num == state.phase.round_num

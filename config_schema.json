@@ -5,12 +5,12 @@
   "properties": {
     "mode": {
       "title": "玩法",
-      "description": "自动时两人局为暗棋、四人局为四国军棋。明棋仅支持两人。",
+      "description": "仅支持 2 人或 4 人。3 人请增减一席后再开局。自动时两人为暗棋、四人为四国军棋。翻棋仅限两人。",
       "default": "auto",
       "oneOf": [
         { "const": "auto", "title": "按人数自动" },
         { "const": "dark", "title": "二人暗棋" },
-        { "const": "open", "title": "二人明棋" },
+        { "const": "flip", "title": "二人翻棋" },
         { "const": "four", "title": "四国军棋" }
       ]
     }
