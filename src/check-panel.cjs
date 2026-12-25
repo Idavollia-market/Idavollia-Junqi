@@ -85,9 +85,12 @@ async function run(){
     }
     await page.setViewportSize({width:510,height:1050})
     const edits=()=>page.evaluate(()=>sent.filter(x=>x.type==='action_update'))
-    async function expectEdit(count,payload){
+    async function waitEdit(count){
       await page.waitForFunction(n=>sent.filter(x=>x.type==='action_update').length>=n,count)
-      assert.deepEqual((await edits())[count-1].payload,payload)
+      return (await edits())[count-1]
+    }
+    async function expectEdit(count,payload){
+      assert.deepEqual((await waitEdit(count)).payload,payload)
     }
     const target=id=>frame.locator('[data-cell="'+id+'"]')
     const rank=id=>target(id).locator('img').getAttribute('alt')
@@ -105,7 +108,7 @@ async function run(){
     const first=team.find(p=>p.k===11).c, second=team.find(p=>p.k===10).c
     await drag(first,second)
     assert.match(await rank(first),/军长/)
-    const firstEdit=(await edits()).at(-1)
+    const firstEdit=await waitEdit(1)
     assert.equal(firstEdit.action_type,'ready')
     await accepted(firstEdit)
     await click(first)
@@ -115,7 +118,7 @@ async function run(){
     await accepted(firstEdit)
     await click(second)
     assert.match(await rank(first),/司令/)
-    assert.deepEqual((await edits()).at(-1).payload,{})
+    await expectEdit(2,{})
     assert.match(await frame.locator('#phase').innerText(),/1\/4/)
     await sync('four-1-1')
     assert.match(await frame.locator('#hint').innerText(),/已锁定/)
@@ -143,14 +146,14 @@ async function run(){
     assert.match(await rank(5),/军长/)
     assert.match(await rank(7),/炸弹/)
     assert.equal(await frame.locator('.cell.chosen,.drag-piece').count(),0)
-    const one=(await edits()).at(-1)
+    const one=await waitEdit(3)
     await accepted(one)
     const expected=[...original]
     ;[expected[5],expected[7]]=[expected[7],expected[5]]
     assert.deepEqual(one.payload,{formation:expected})
     await click(5)
     await click(8)
-    const two=(await edits()).at(-1)
+    const two=await waitEdit(4)
     await replaced(one)
     await accepted(two)
     assert.match(await rank(5),/师长/)
@@ -158,8 +161,9 @@ async function run(){
     assert.deepEqual(two.payload.formation.slice(5,9),[9,2,2,10])
     assert.equal(await frame.locator('#status').innerText(),'')
     await shot('formation',375)
+    const beforeUndo = (await edits()).length
     await frame.locator('#undo').click()
-    assert.deepEqual((await edits()).at(-1).payload,one.payload)
+    await expectEdit(beforeUndo+1,one.payload)
     assert.match(await rank(5),/军长/)
     await replaced((await edits()).at(-1),'已取消')
     await frame.waitForFunction(()=>document.getElementById('undo').disabled)
@@ -175,13 +179,14 @@ async function run(){
     await touch('touchMove',7)
     await touch('touchEnd',7)
     await frame.waitForFunction(()=>document.querySelector('[data-cell="5"] img').alt.includes('军长'))
-    assert.deepEqual((await edits()).at(-1).payload,one.payload)
+    await expectEdit(beforeUndo+2,one.payload)
     assert.equal((await edits()).every(e=>e.action_type==='ready'),true)
     assert.equal(await page.evaluate(()=>sent.some(e=>['action_submit','action_confirm'].includes(e.type))),false)
     const setupEdits=(await edits()).length
     await sync('dark-2-1')
     await click(27)
     assert.equal(await frame.locator('.dest').count(),3)
+    assert.match(await frame.locator('#hint').innerText(),/绿点可走 .*红框可攻/)
     await shot('attack',375)
     await click(32)
     await expectEdit(setupEdits+1,{from:27,to:32})
@@ -199,8 +204,8 @@ async function run(){
     assert.equal(await frame.locator('img[alt="未翻棋子"]').count(),50)
     assert.match(await frame.locator('#forces').innerText(),/待定色/)
     await click(0)
-    assert.equal((await edits()).at(-1).action_type,'flip')
-    assert.deepEqual((await edits()).at(-1).payload,{cell:0})
+    assert.equal((await waitEdit(setupEdits+2)).action_type,'flip')
+    await expectEdit(setupEdits+2,{cell:0})
     await shot('flip-pending',320)
     await sync('flip-1-0',true)
     await click(0)
@@ -215,9 +220,9 @@ async function run(){
     const from=branch.properties.from.const, to=branch.properties.to.enum[0]
     await click(from)
     await click(to)
-    assert.deepEqual((await edits()).at(-1).payload,{from,to})
+    await expectEdit(setupEdits+3,{from,to})
     await click(0)
-    assert.deepEqual((await edits()).at(-1).payload,{cell:0})
+    await expectEdit(setupEdits+4,{cell:0})
     await sync('four-4-0',true)
     assert.match(await frame.locator('#hint').innerText(),/只读/)
     await shot('watch',320)

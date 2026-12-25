@@ -618,3 +618,40 @@ fn reject_three_seats_and_out_of_range_coordinates() {
     let action=GameAction {action_type:"march".into(),payload:json!({"from":u32::from(from)+65536,"to":to}),expected_phase_seq:None,client_req_id:None};
     assert!(game.parse("p1",&action).is_err());
 }
+#[test]
+fn only_engineer_can_turn_on_an_open_rail_and_cannot_cross_blockers() {
+    // 第二行中点经端点转向纵轨，两个出口都堵住后不可达。
+    for rank in [Rank::Engineer, Rank::Army] {
+        let mut game = position(&[(0, rank, 7, false)]);
+        assert!(game.legal_moves(0).contains(&(7, 5)));
+        assert_eq!(game.legal_moves(0).contains(&(7, 25)), rank == Rank::Engineer);
+        for cell in [6, 8] {
+            game.pieces.push(game::Piece {
+                side: 1, rank: Rank::Platoon as u8, cell: Some(cell), covered: false,
+            });
+        }
+        assert!(game.legal_moves(0).contains(&(7, 6)));
+        assert!(!game.legal_moves(0).contains(&(7, 25)));
+    }
+}
+
+#[test]
+fn last_flag_capture_credits_both_partners_on_either_team() {
+    for (side, team, ids) in [(0u8, "sn", ["p1", "p3"]), (1, "ew", ["p2", "p4"])] {
+        let mut game = Game::decode_for_test(&init(4, json!({"mode":"four"})).state.data);
+        game.stage = Stage::Play;
+        game.deployed.fill(true);
+        game.turn = side as usize;
+        let enemy = 1 - side;
+        game.alive[enemy as usize + 2] = false;
+        game.pieces = vec![
+            game::Piece { side, rank: Rank::Engineer as u8, cell: Some(5), covered: false },
+            game::Piece { side: enemy, rank: Rank::Flag as u8, cell: Some(6), covered: false },
+        ];
+        assert!(game.legal_moves(side).contains(&(5, 6)));
+        game.apply(ids[0], game::Cmd::March { from: 5, to: 6 }, &mut vec![]);
+        let result = game.result.unwrap();
+        assert_eq!(result.winning_teams, [team]);
+        assert_eq!(result.winner_ids, ids);
+    }
+}

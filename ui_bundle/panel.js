@@ -128,7 +128,13 @@ function hint() {
   if(busy) return '等待操作完成…'
   if(selected !== null) {
     const label = cells.get(selected).querySelector('img')?.alt || ''
-    return label+' · '+(setup ? '再选一枚己方棋子对调' : '绿点可走，红框可攻，金环标出铁路间落点')
+    if (setup) return label+' · 再选一枚己方棋子对调'
+    const targets = moves.get(selected) || []
+    const attacks = pub.pieces.filter(p => targets.includes(p.c)).length
+    const piece = pub.pieces.find(p => p.c === selected)
+    const rail = pub.board.cells[selected]?.r
+    const route = rail ? (piece?.v && ranks[piece.k] === 'eng' ? '工兵可沿空轨转弯' : '沿铁路线行进，不可越子') : '公路一步'
+    return label+' · 绿点可走 '+(targets.length-attacks)+'，红框可攻 '+attacks+' · '+route
   }
   if(draft?.every(n => cells.has(n))) return '已选格 '+draft.join(' → ')+'，请在底部确认'
   if(flips.size) return moves.size ? '点扣子翻棋，或选择己方明子走棋' :
